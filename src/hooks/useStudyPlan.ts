@@ -20,6 +20,39 @@ function getTodayStr(): string {
   return `${y}-${m}-${day}`
 }
 
+/** Hash a string into a 32-bit integer (for PRNG seeding) */
+function hashString(str: string): number {
+  let h = 2166136261
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+/** Mulberry32 — tiny deterministic PRNG */
+function mulberry32(seed: number) {
+  let a = seed
+  return function () {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Seeded Fisher-Yates shuffle — deterministic for a given seed */
+function seededShuffle<T>(arr: T[], seed: number): T[] {
+  const a = [...arr]
+  const rng = mulberry32(seed)
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
 /** Calculate days between two YYYY-MM-DD strings */
 function daysBetween(a: string, b: string): number {
   const da = new Date(a + 'T00:00:00')
@@ -192,12 +225,16 @@ export function useStudyPlan(userId: string | undefined, words: WordEntry[]) {
     return days
   }, [plan])
 
-  /** Get today's target words — the next N unmastered words */
+  /** Get today's target words — randomly selected from unmastered words.
+   *  Uses a seed based on date + userId so the selection is stable within
+   *  the same day for the same user, but changes each new day. */
   const todayWords = useMemo(() => {
     if (!plan) return []
     const unmastered = words.filter((w) => !w.mastered)
-    return unmastered.slice(0, plan.dailyGoal)
-  }, [words, plan])
+    if (unmastered.length <= plan.dailyGoal) return unmastered
+    const seed = hashString(getTodayStr() + '|' + (userId ?? ''))
+    return seededShuffle(unmastered, seed).slice(0, plan.dailyGoal)
+  }, [words, plan, userId])
 
   return {
     plan,

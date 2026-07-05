@@ -33,6 +33,8 @@ export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speak
   const [direction, setDirection] = useState(0)
   const [studied, setStudied] = useState(0)
   const [shuffleSeed, setShuffleSeed] = useState(0)
+  const [touchStart, setTouchStart] = useState<number | null>(null)
+  const [showSwipeHint, setShowSwipeHint] = useState(true)
 
   // Base word list: either studyWords (from plan mode) or all unmastered
   const baseWords = useMemo(() => {
@@ -89,6 +91,29 @@ export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speak
   const reshuffle = useCallback(() => {
     setShuffleSeed((s) => s + 1)
   }, [])
+
+  // ---- Touch swipe for mobile ----
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    setTouchStart(e.touches[0].clientX)
+  }, [])
+
+  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+    if (touchStart === null) return
+    const touchEnd = e.changedTouches[0].clientX
+    const delta = touchEnd - touchStart
+    const threshold = 50
+    if (delta > threshold) {
+      setDirection(-1)
+      setIndex((i) => (i - 1 + unmastered.length) % unmastered.length)
+    } else if (delta < -threshold) {
+      setDirection(1)
+      setIndex((i) => (i + 1) % unmastered.length)
+      setStudied((s) => s + 1)
+      onStudy?.()
+    }
+    setTouchStart(null)
+    setShowSwipeHint(false)
+  }, [touchStart, unmastered.length, onStudy])
 
   // Empty state
   if (words.length === 0 && !studyWords) {
@@ -180,59 +205,82 @@ export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speak
         </div>
       </div>
 
-      {/* Flashcard */}
-      <AnimatePresence mode="wait" custom={direction}>
-        <motion.div
-          key={current.id}
-          custom={direction}
-          initial={{ opacity: 0, x: direction > 0 ? 100 : -100, scale: 0.95 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          exit={{ opacity: 0, x: direction > 0 ? -100 : 100, scale: 0.95 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        >
-          <Flashcard
-            entry={current}
-            onSpeak={onSpeak}
-            onPlayAudio={onPlayAudio}
-            size="large"
-            speakingText={speakingText}
-          />
-        </motion.div>
-      </AnimatePresence>
-
-      {/* Current word info */}
-      <motion.div
-        key={`info-${current.id}`}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mt-4 bg-white rounded-2xl p-4 card-shadow border border-ink-100"
+      {/* Flashcard — swipeable on mobile */}
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
       >
-        {/* Etymology quick view */}
-        {current.etymology.length > 0 && (
-          <div className="mb-3">
-            <p className="text-xs text-ink-400 font-medium mb-1.5">词源拆解</p>
-            <div className="flex flex-wrap items-center gap-1">
-              {current.etymology.map((part, i) => (
-                <div key={i} className="flex items-center gap-1">
-                  {i > 0 && <span className="text-ink-300 text-xs">+</span>}
-                  <span className="text-xs px-2 py-0.5 rounded bg-ink-50 text-ink-600">
-                    {part.part}
-                    <span className="text-ink-400 ml-1">= {part.meaning}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+        <AnimatePresence mode="wait" custom={direction}>
+          <motion.div
+            key={current.id}
+            custom={direction}
+            initial={{ opacity: 0, x: direction > 0 ? 100 : -100, scale: 0.95 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: direction > 0 ? -100 : 100, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+          >
+            <Flashcard
+              entry={current}
+              onSpeak={onSpeak}
+              onPlayAudio={onPlayAudio}
+              size="large"
+              speakingText={speakingText}
+            />
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Swipe hint for mobile */}
+        {showSwipeHint && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="sm:hidden flex items-center justify-center gap-1.5 mt-2 text-xs text-ink-400"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+            </svg>
+            <span>左右滑动切换卡片</span>
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+            </svg>
+          </motion.div>
         )}
 
-        {/* Example sentence */}
-        {current.exampleSentence && (
-          <div>
-            <p className="text-xs text-ink-400 font-medium mb-1">辅助例句</p>
-            <p className="text-sm text-ink-600 italic">"{current.exampleSentence}"</p>
-          </div>
-        )}
-      </motion.div>
+        {/* Current word info */}
+        <motion.div
+          key={`info-${current.id}`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-4 bg-white rounded-2xl p-4 card-shadow border border-ink-100"
+        >
+          {/* Etymology quick view */}
+          {current.etymology.length > 0 && (
+            <div className="mb-3">
+              <p className="text-xs text-ink-400 font-medium mb-1.5">词源拆解</p>
+              <div className="flex flex-wrap items-center gap-1">
+                {current.etymology.map((part, i) => (
+                  <div key={i} className="flex items-center gap-1">
+                    {i > 0 && <span className="text-ink-300 text-xs">+</span>}
+                    <span className="text-xs px-2 py-0.5 rounded bg-ink-50 text-ink-600">
+                      {part.part}
+                      <span className="text-ink-400 ml-1">= {part.meaning}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Example sentence */}
+          {current.exampleSentence && (
+            <div>
+              <p className="text-xs text-ink-400 font-medium mb-1">辅助例句</p>
+              <p className="text-sm text-ink-600 italic">"{current.exampleSentence}"</p>
+            </div>
+          )}
+        </motion.div>
+      </div>
 
       {/* Controls */}
       <div className="flex items-center gap-3 mt-6">
