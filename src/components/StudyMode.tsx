@@ -1,8 +1,7 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { WordEntry } from '../types'
 import { Flashcard } from './Flashcard'
-import { getCardColors } from '../lib/wordArt'
 
 interface StudyModeProps {
   words: WordEntry[]
@@ -10,23 +9,68 @@ interface StudyModeProps {
   onPlayAudio: (audioUrl: string, fallbackText: string) => void
   onToggleMastered: (id: string) => void
   speakingText: string | null
+  /** Called when user navigates to study a word */
+  onStudy?: () => void
+  /** Called when user marks a word as mastered */
+  onMastery?: () => void
+  /** If provided, study only these words (used by plan mode) */
+  studyWords?: WordEntry[]
 }
 
-export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speakingText }: StudyModeProps) {
-  const unmastered = useMemo(() => words.filter((w) => !w.mastered), [words])
+/** Fisher-Yates shuffle */
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speakingText, onStudy, onMastery, studyWords }: StudyModeProps) {
+  const [randomMode, setRandomMode] = useState(false)
   const [index, setIndex] = useState(0)
   const [direction, setDirection] = useState(0)
   const [studied, setStudied] = useState(0)
+  const [shuffleSeed, setShuffleSeed] = useState(0)
+
+  // Base word list: either studyWords (from plan mode) or all unmastered
+  const baseWords = useMemo(() => {
+    if (studyWords && studyWords.length > 0) return studyWords
+    return words.filter((w) => !w.mastered)
+  }, [words, studyWords])
+
+  // Apply shuffle if random mode is on
+  const unmastered = useMemo(() => {
+    if (!randomMode || baseWords.length <= 1) return baseWords
+    return shuffle(baseWords)
+  }, [baseWords, randomMode, shuffleSeed])
+
+  // Reset index when word list changes significantly
+  useEffect(() => {
+    setIndex(0)
+    setStudied(0)
+  }, [randomMode, shuffleSeed, studyWords])
+
+  // Clamp index when list shrinks
+  useEffect(() => {
+    if (index >= unmastered.length && unmastered.length > 0) {
+      setIndex(0)
+    }
+  }, [unmastered.length, index])
 
   const current = unmastered[index]
 
   const goNext = useCallback(() => {
+    if (unmastered.length === 0) return
     setDirection(1)
     setIndex((i) => (i + 1) % unmastered.length)
     setStudied((s) => s + 1)
-  }, [unmastered.length])
+    onStudy?.()
+  }, [unmastered.length, onStudy])
 
   const goPrev = useCallback(() => {
+    if (unmastered.length === 0) return
     setDirection(-1)
     setIndex((i) => (i - 1 + unmastered.length) % unmastered.length)
   }, [unmastered.length])
@@ -34,15 +78,20 @@ export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speak
   const handleMastered = useCallback(() => {
     if (current) {
       onToggleMastered(current.id)
-      // Move to next after a short delay
+      onMastery?.()
       setTimeout(() => {
         setIndex((i) => Math.min(i, unmastered.length - 2))
         setStudied((s) => s + 1)
       }, 300)
     }
-  }, [current, onToggleMastered, unmastered.length])
+  }, [current, onToggleMastered, onMastery, unmastered.length])
 
-  if (words.length === 0) {
+  const reshuffle = useCallback(() => {
+    setShuffleSeed((s) => s + 1)
+  }, [])
+
+  // Empty state
+  if (words.length === 0 && !studyWords) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-20 text-center">
         <div className="w-20 h-20 mx-auto mb-5 rounded-3xl bg-ink-100 flex items-center justify-center">
@@ -77,20 +126,55 @@ export function StudyMode({ words, onSpeak, onPlayAudio, onToggleMastered, speak
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
-      {/* Progress bar */}
+      {/* Mode toggle + Progress */}
       <div className="mb-6">
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between mb-3">
           <span className="text-sm font-medium text-ink-600">
-            第 {index + 1} / {unmastered.length} 个
+            第 {Math.min(index + 1, unmastered.length)} / {unmastered.length} 个
           </span>
-          <span className="text-sm text-ink-400">
+          <div className="flex items-center gap-2">
+            {/* Random mode toggle */}
+            <button
+              onClick={() => setRandomMode((v) => !v)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                randomMode
+                  ? 'bg-brand-500 text-white shadow-sm'
+                  : 'bg-ink-100 text-ink-500 hover:text-ink-700'
+              }`}
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+              </svg>
+              {randomMode ? '随机模式' : '顺序模式'}
+            </button>
+            {randomMode && (
+              <button
+                onClick={reshuffle}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-ink-100 text-ink-500 hover:text-ink-700 transition-colors"
+                title="重新打乱"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                洗牌
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs text-ink-400">
             已学习 {studied} 次
           </span>
+          {studyWords && (
+            <span className="text-xs text-brand-500 font-medium">
+              今日计划学习
+            </span>
+          )}
         </div>
         <div className="h-2 bg-ink-100 rounded-full overflow-hidden">
           <motion.div
             className="h-full bg-gradient-to-r from-brand-400 to-brand-600 rounded-full"
-            animate={{ width: `${((index + 1) / unmastered.length) * 100}%` }}
+            animate={{ width: `${((Math.min(index + 1, unmastered.length)) / unmastered.length) * 100}%` }}
             transition={{ type: 'spring', stiffness: 200, damping: 20 }}
           />
         </div>

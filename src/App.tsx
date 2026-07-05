@@ -5,10 +5,12 @@ import { Header } from './components/Header'
 import { UploadPanel } from './components/UploadPanel'
 import { WordList } from './components/WordList'
 import { StudyMode } from './components/StudyMode'
+import { PlanMode } from './components/PlanMode'
 import { Login } from './components/Login'
 import { useSpeech } from './hooks/useSpeech'
 import { useWordData } from './hooks/useWordData'
 import { useAuth } from './hooks/useAuth'
+import { useStudyPlan } from './hooks/useStudyPlan'
 import { generatePresetWords } from './data/presetWords'
 
 export default function App() {
@@ -26,6 +28,24 @@ export default function App() {
     removeWord,
     clearAll,
   } = useWordData(user?.id)
+
+  const {
+    plan,
+    todayStudied,
+    todayMastered,
+    actualMastered,
+    currentLevelInfo,
+    nextLevel,
+    canCheckIn,
+    checkedInToday,
+    goalMet,
+    recentCheckIns,
+    todayWords,
+    setDailyGoal,
+    recordStudy,
+    recordMastery,
+    checkIn,
+  } = useStudyPlan(user?.id, words)
 
   const handleWordsRecognized = useCallback(async (rawWords: string[]) => {
     const count = await addWords(rawWords)
@@ -58,6 +78,9 @@ export default function App() {
   if (!user) {
     return <Login onLogin={login} />
   }
+
+  const dailyGoal = plan?.dailyGoal ?? 20
+  const streak = plan?.streak ?? 0
 
   return (
     <div className="min-h-[100dvh] flex flex-col">
@@ -145,6 +168,46 @@ export default function App() {
             >
               <StudyMode
                 words={words}
+                onSpeak={speak}
+                onPlayAudio={playAudio}
+                onToggleMastered={toggleMastered}
+                speakingText={speakingText}
+                onStudy={recordStudy}
+                onMastery={recordMastery}
+              />
+            </motion.div>
+          )}
+
+          {view === 'plan' && (
+            <motion.div
+              key="plan"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+            >
+              <PlanMode
+                words={words}
+                todayStudied={todayStudied}
+                todayMastered={todayMastered}
+                actualMastered={actualMastered}
+                dailyGoal={dailyGoal}
+                currentLevel={currentLevelInfo?.level ?? 1}
+                currentLevelName={currentLevelInfo?.name ?? '初学者'}
+                currentLevelIcon={currentLevelInfo?.icon ?? '🌱'}
+                currentLevelColor={currentLevelInfo?.color ?? 'from-green-300 to-green-500'}
+                nextLevelName={nextLevel?.name ?? null}
+                nextLevelRequired={nextLevel?.requiredMastered ?? null}
+                streak={streak}
+                canCheckIn={canCheckIn}
+                checkedInToday={checkedInToday}
+                goalMet={goalMet}
+                recentCheckIns={recentCheckIns}
+                todayWords={todayWords}
+                onSetDailyGoal={setDailyGoal}
+                onRecordStudy={recordStudy}
+                onRecordMastery={recordMastery}
+                onCheckIn={checkIn}
                 onSpeak={speak}
                 onPlayAudio={playAudio}
                 onToggleMastered={toggleMastered}
