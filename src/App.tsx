@@ -25,7 +25,7 @@ export default function App() {
     toggleMastered,
     removeWord,
     clearAll,
-  } = useWordData()
+  } = useWordData(user?.id)
 
   const handleWordsRecognized = useCallback(async (rawWords: string[]) => {
     const count = await addWords(rawWords)
